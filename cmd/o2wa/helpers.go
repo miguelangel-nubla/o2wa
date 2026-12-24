@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/grokify/go-pkce"
@@ -52,6 +53,9 @@ func (app *Server) oauth2Start(w http.ResponseWriter, r *http.Request, redirectU
 
 	flowData := oauthFlowData{State: state, Nonce: nonce, Redirect: redirectURL, CodeVerifier: codeVerifier}
 	app.sessionManager.Put(r.Context(), app.oauthKey, flowData)
+	// Only callers without a login get here. Their session lives just long enough to log in: one request creates
+	// one, so many of them must not stay for a day.
+	app.sessionManager.SetDeadline(r.Context(), time.Now().Add(loginLifetime))
 
 	codeChallenge := pkce.CodeChallengeS256(codeVerifier)
 

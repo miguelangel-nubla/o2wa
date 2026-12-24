@@ -67,6 +67,7 @@ func NewServer(clientID, clientSecret, oidcIssuer, callbackURL string) *Server {
 
 	sessionManager := scs.New()
 	sessionManager.Lifetime = 24 * time.Hour
+	sessionManager.Store = newSessionStore(maxSessions)
 	sessionManager.Cookie.Persist = true
 	// Strict: a link from another site arrives without the session, so it cannot open, logged in, a page whose
 	// script runs its command on load. The cost: the identity provider must be on the same site as o2wa, or its
@@ -201,6 +202,8 @@ func (app *Server) Oauth2Callback(w http.ResponseWriter, r *http.Request) {
 		handleError(w, "Internal error", http.StatusInternalServerError)
 		return
 	}
+	// The session was given only the time to log in (oauth2Start): logged in, it gets the full lifetime.
+	app.sessionManager.SetDeadline(r.Context(), time.Now().Add(app.sessionManager.Lifetime))
 	app.setAuth(r, &authData{OAuth2Token: *oauth2Token, IDTokenClaims: claims})
 	http.Redirect(w, r, localRedirect(flow.Redirect), http.StatusFound)
 }

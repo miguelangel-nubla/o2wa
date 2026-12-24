@@ -147,6 +147,10 @@ Sessions live in memory, so a restart logs everyone out; the next page load logs
 provider still has a session). A login interrupted that way, started in another browser, or a reloaded callback URL
 does not end in an error: o2wa takes the user to the page they wanted, through one new login if needed.
 
+A session that has not logged in lives 10 minutes, the time to finish the login at the provider, and o2wa keeps at
+most 10000 sessions: when full, a new one replaces the one that expires first. Requests without a login therefore
+cannot fill the memory, and what a flood of them evicts is its own sessions before those of logged-in users.
+
 A page opened from another site or from an app (a link in an Android app opens the browser this way) first shows a
 "Continue" link: the browser withholds the session cookie on such a navigation, redirects included, so the login
 could not finish on it. The link is followed by the user, never automatically, so another site cannot make an
