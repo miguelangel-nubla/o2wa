@@ -40,7 +40,8 @@
           "contentType": { "type": "string" },
           "fileName": { "type": "string" },
           "htmlFile": { "type": "string" },
-          "timeout": { "type": "string" }
+          "timeout": { "type": "string" },
+          "confirm": { "type": "boolean", "default": true }
         }
       }
     }

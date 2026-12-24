@@ -17,11 +17,13 @@ endpoints:
       - "echo"
       - "{{.AuthClaims.PreferredUsername}}"
   - path: "/custom-html"
+    confirm: false # the page only shows the output: no "are you sure?" before it
     command:
       - "echo"
       - "You can use custom HTML files for presenting the output of a command."
     htmlFile: "custom.html"
   - path: "/get-file"
+    confirm: false # a download other pages link to with a form
     binaryOutput: true
     contentType: "image/png"
     fileName: "file.png"

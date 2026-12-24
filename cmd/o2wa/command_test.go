@@ -16,7 +16,10 @@ import (
 	"time"
 )
 
-// endpointServer serves public endpoints at their paths, plus a page whose template prints the CSRF token.
+var yes, no = true, false
+
+// endpointServer serves public endpoints at their paths, plus a page whose template prints the CSRF token. An
+// endpoint that does not say runs without the question (Confirm false), so each test is about one thing.
 func endpointServer(t *testing.T, endpoints ...Endpoint) (*httptest.Server, *http.Client, string) {
 	t.Helper()
 	f := newFakeIssuer(t)
@@ -25,8 +28,14 @@ func endpointServer(t *testing.T, endpoints ...Endpoint) (*httptest.Server, *htt
 	os.WriteFile(page, []byte(`<p id="csrf">{{.CSRFToken}}</p><p id="x">{{.GET.x}}</p>`), 0o600)
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/page", app.Handler(Endpoint{Path: "/page", Public: true, Command: []string{"true"}, HTMLFile: page}))
+	mux.HandleFunc("/page", app.Handler(Endpoint{Path: "/page", Public: true, Command: []string{"true"}, HTMLFile: page, Confirm: &no}))
 	for _, e := range endpoints {
+		if e.Confirm == nil {
+			e.Confirm = &no
+		}
+		if e.HTMLFile == "page" {
+			e.HTMLFile = page
+		}
 		mux.HandleFunc(e.Path, app.Handler(e))
 	}
 	srv := httptest.NewTLSServer(app.SessionMiddleware(mux))
@@ -88,6 +97,115 @@ func TestPublicCommandWithoutLogin(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodPut, srv.URL+"/hello", nil)
 	if resp, err := client.Do(req); err != nil || resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("PUT: got %v %v, want 405", resp.StatusCode, err)
+	}
+}
+
+func TestConfirmation(t *testing.T) {
+	// The same rules with the built-in page, with a page of the endpoint's own, and when the setting is left out.
+	srv, client, token := endpointServer(t,
+		Endpoint{Path: "/builtin", Public: true, Command: []string{"echo", "ran {{.GET.x}}"}, Confirm: &yes},
+		Endpoint{Path: "/custom", Public: true, Command: []string{"echo", "ran {{.GET.x}}"}, Confirm: &yes, HTMLFile: "page"},
+		Endpoint{Path: "/off", Public: true, Command: []string{"echo", "ran"}, HTMLFile: "page"})
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	if !(Endpoint{}).confirms() {
+		t.Error("an endpoint without the setting does not confirm")
+	}
+
+	for _, path := range []string{"/builtin", "/custom"} {
+		u := srv.URL + path + "?x=1"
+		refused := func(when string) {
+			t.Helper()
+			if resp, body := run(t, client, u, token, nil); resp.StatusCode != http.StatusForbidden || strings.Contains(body, "ran") {
+				t.Errorf("%s: command POST %s: got %d %q, want 403", path, when, resp.StatusCode, body)
+			}
+		}
+		asks := func(when string) {
+			t.Helper()
+			resp, body := get(t, client, u)
+			if !strings.Contains(body, "Are you sure you want to run") || !strings.Contains(body, `action="`+path+`?x=1"`) ||
+				strings.Contains(body, `id="csrf"`) || strings.Contains(body, "fetch(") {
+				t.Errorf("%s: GET %s: got %q, want the question and not the endpoint's page", path, when, body)
+			}
+			if resp.Header.Get("Cache-Control") != "no-store" {
+				t.Errorf("%s: the question may be cached: %v", path, resp.Header)
+			}
+		}
+		say := func(form url.Values) *http.Response {
+			t.Helper()
+			resp, _ := run(t, client, u, "", form)
+			return resp
+		}
+
+		refused("without a confirmation")
+		asks("at first")
+		refused("after the question was only shown")
+
+		// The yes needs the CSRF token, and runs nothing itself.
+		if resp := say(url.Values{confirmFormField: {"yes"}, "csrfToken": {"wrong"}}); resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: yes with a wrong token: got %d, want 400", path, resp.StatusCode)
+		}
+		resp := say(url.Values{confirmFormField: {"yes"}, "csrfToken": {token}})
+		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != path+"?x=1" {
+			t.Fatalf("%s: yes: got %d %q, want a redirect to the page", path, resp.StatusCode, resp.Header.Get("Location"))
+		}
+		// Yes alone does not let a POST through: the page has to be served first, and the yes is gone then.
+		refused("right after the yes, without the page")
+		asks("after a refused run")
+
+		// Yes, page, one run.
+		say(url.Values{confirmFormField: {"yes"}, "csrfToken": {token}})
+		// It is for this URL only.
+		if resp, body := run(t, client, srv.URL+path+"?x=2", token, nil); resp.StatusCode != http.StatusForbidden {
+			t.Errorf("%s: another query: got %d %q, want 403", path, resp.StatusCode, body)
+		}
+		if _, body := get(t, client, srv.URL+path+"?x=2"); !strings.Contains(body, "Are you sure") {
+			t.Errorf("%s: another query: got %q, want the question", path, body)
+		}
+		head, _ := http.NewRequest(http.MethodHead, u, nil)
+		if resp, err := client.Do(head); err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: HEAD: %v %v", path, resp, err)
+		}
+		if _, body := get(t, client, u); strings.Contains(body, "Are you sure") {
+			t.Fatalf("%s: GET after the yes: got the question again: %q", path, body)
+		}
+		if resp, body := run(t, client, u, token, nil); resp.StatusCode != http.StatusOK || !strings.Contains(body, `"text":"ran 1"`) {
+			t.Fatalf("%s: confirmed run: got %d %q", path, resp.StatusCode, body)
+		}
+		refused("a second time")
+		asks("after the run")
+
+		// Yes, page, and the page again (a reload): the question again, and no run left over.
+		say(url.Values{confirmFormField: {"yes"}, "csrfToken": {token}})
+		get(t, client, u)
+		asks("on a reload")
+		refused("after a reload")
+	}
+
+	// confirm: false: the page at once, and every POST runs.
+	if _, body := get(t, client, srv.URL+"/off"); !strings.Contains(body, `id="csrf"`) {
+		t.Errorf("confirm off: got %q, want the endpoint's page", body)
+	}
+	for i := 0; i < 2; i++ {
+		if resp, body := run(t, client, srv.URL+"/off", token, nil); resp.StatusCode != http.StatusOK || !strings.Contains(body, `"text":"ran"`) {
+			t.Errorf("confirm off: run %d: got %d %q", i, resp.StatusCode, body)
+		}
+	}
+}
+
+func TestConfirmationIsPerSession(t *testing.T) {
+	srv, client, token := endpointServer(t, Endpoint{Path: "/c", Public: true, Command: []string{"echo", "ran"}, Confirm: &yes})
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+	// Another browser's yes is not this one's.
+	run(t, client, srv.URL+"/c", "", url.Values{confirmFormField: {"yes"}, "csrfToken": {token}})
+	other := srv.Client()
+	otherJar, _ := cookiejar.New(nil)
+	other = &http.Client{Transport: other.Transport, Jar: otherJar}
+	if _, body := get(t, other, srv.URL+"/c"); !strings.Contains(body, "Are you sure") {
+		t.Errorf("another session: got %q, want the question", body)
+	}
+	if _, body := get(t, client, srv.URL+"/c"); strings.Contains(body, "Are you sure") {
+		t.Errorf("the session that said yes: got the question: %q", body)
 	}
 }
 

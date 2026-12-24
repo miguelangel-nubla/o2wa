@@ -90,8 +90,8 @@ Then, follow the on-screen guidance to authenticate and execute your defined com
 
 ## Endpoints
 
-Each endpoint serves a page on GET (`htmlFile`, or a built-in page that asks for confirmation and shows the output)
-and runs its `command` on POST. Command arguments and pages are Go templates with `.GET`, `.POST`, `.AuthClaims`
+Each endpoint serves a page on GET (`htmlFile`, or a built-in page that shows the output) and runs its `command`
+on POST. Both pages are expected to post as they load. Command arguments and pages are Go templates with `.GET`, `.POST`, `.AuthClaims`
 (nil on a public endpoint without a login), `.HTTPRequestHeaders` and `.CSRFToken`; pages are rendered with
 `html/template`, so request values end up escaped, not as markup. The command runs directly, never through a shell.
 
@@ -116,6 +116,17 @@ By default the output streams as NDJSON lines (`{"timestamp","source":"stdout"|"
 fails before printing anything answers with a plain 500 error, not with a file. Responses are sent with
 `Cache-Control: no-store`.
 
+### Confirmation
+
+Before a command runs, o2wa asks "Are you sure you want to run /path?query?" on a page of its own. This is
+separate from the endpoint's page: it is the same with `htmlFile` and without. Each "yes" is good for one load of
+the endpoint's page and one run of the command, for that exact path and query; o2wa refuses a command POST without
+it (403), so a page cannot run its command more often than the user agreed to, and a reload asks again.
+
+Set `confirm: false` on an endpoint whose command only shows something (a page that displays the user's
+settings), or that other pages post to (a download form): its page is served at once and every POST with the CSRF
+token runs the command.
+
 An endpoint's `timeout` (a Go duration such as `60s`) kills a command that runs longer; without it a command may
 run forever. The command is not tied to the request: it finishes even if the browser goes away.
 
@@ -135,6 +146,12 @@ o2wa waits for the identity provider at startup, retrying discovery, so it can s
 Sessions live in memory, so a restart logs everyone out; the next page load logs in again (silently, when the
 provider still has a session). A login interrupted that way, started in another browser, or a reloaded callback URL
 does not end in an error: o2wa takes the user to the page they wanted, through one new login if needed.
+
+A page opened from another site or from an app (a link in an Android app opens the browser this way) first shows a
+"Continue" link: the browser withholds the session cookie on such a navigation, redirects included, so the login
+could not finish on it. The link is followed by the user, never automatically, so another site cannot make an
+endpoint with `confirm: false` run its command as the user. This is about where the visit came from; the
+confirmation above is about the command, and an endpoint that confirms asks its question after the link.
 
 The session cookie is `SameSite=Strict`: a link from another site opens o2wa without the session, so it cannot run a
 page's command on load as the user. This needs the identity provider on the same site (registrable domain) as o2wa;

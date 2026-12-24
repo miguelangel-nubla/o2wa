@@ -41,6 +41,13 @@ type Endpoint struct {
 	HTMLFile       string   `json:"htmlFile" yaml:"htmlFile"`
 	// Timeout ends the command after this long (a Go duration: "60s", "5m"). Empty: the command may run forever.
 	Timeout string `json:"timeout,omitempty" yaml:"timeout,omitempty"`
+	// Confirm makes o2wa ask before each run of the command, whatever page the endpoint has. Unset: it asks.
+	Confirm *bool `json:"confirm,omitempty" yaml:"confirm,omitempty"`
+}
+
+// confirms reports whether a run of the command needs the user's confirmation first.
+func (e Endpoint) confirms() bool {
+	return e.Confirm == nil || *e.Confirm
 }
 
 // Validate reports a setting that would only fail later, when the endpoint is used.
@@ -78,7 +85,8 @@ type outputLine struct {
 }
 
 // Handler serves an endpoint: GET shows its page, POST runs its command. Unless the endpoint is public, both need
-// a login with the required groups.
+// a login with the required groups. An endpoint that confirms shows o2wa's own question first, and its command
+// runs once for each "yes".
 func (app *Server) Handler(e Endpoint) http.HandlerFunc {
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
@@ -98,6 +106,12 @@ func (app *Server) Handler(e Endpoint) http.HandlerFunc {
 }
 
 func (app *Server) HandleCommandConfirm(w http.ResponseWriter, r *http.Request, e Endpoint) {
+	// HEAD never uses up a confirmation: it shows what a GET without one would.
+	if e.confirms() && (r.Method != http.MethodGet || !app.confirmationServePage(r)) {
+		app.confirmPage(w, r)
+		return
+	}
+
 	// html/template: values from the request (GET, headers) or the login end up escaped in the page, not as markup.
 	var tmpl *htmltemplate.Template
 	var err error
@@ -132,6 +146,19 @@ func (app *Server) HandleCommandRun(w http.ResponseWriter, r *http.Request, e En
 	if !app.validateCSRFToken(r) {
 		http.Error(w, "Invalid CSRF token", http.StatusBadRequest)
 		return
+	}
+
+	if e.confirms() {
+		if r.PostForm.Get(confirmFormField) != "" {
+			// The answer to o2wa's question: back to the page, which may now run the command once.
+			app.confirmationGrant(r)
+			http.Redirect(w, r, localRedirect(r.URL.RequestURI()), http.StatusSeeOther)
+			return
+		}
+		if !app.confirmationUse(r) {
+			http.Error(w, "Confirmation required: open the page again", http.StatusForbidden)
+			return
+		}
 	}
 
 	err := app.executeCommand(w, r, e)

@@ -49,6 +49,7 @@ type Server struct {
 	sessionKey     string
 	oauthKey       string
 	csrfKey        string
+	confirmKey     string
 }
 
 func init() {
@@ -88,6 +89,7 @@ func NewServer(clientID, clientSecret, oidcIssuer, callbackURL string) *Server {
 		sessionKey:     "authData",
 		oauthKey:       "oauthFlowData",
 		csrfKey:        "csrfToken",
+		confirmKey:     "confirmations",
 	}
 }
 
@@ -206,8 +208,11 @@ func (app *Server) Oauth2Callback(w http.ResponseWriter, r *http.Request) {
 // staleCallback handles a callback that does not belong to the login this session has in progress: o2wa restarted
 // (sessions live in memory), the login was started in another browser or app, it was replaced by a newer login in
 // another tab, or the callback URL was reloaded or bookmarked. Instead of failing, take the user where they were
-// going: directly when already logged in, through one new login otherwise. A second stale callback in a row means
-// the session cookie does not stick (blocked cookies, another browser each time), and another login would loop.
+// going: directly when already logged in, through one new login otherwise. A callback without the session cookie,
+// or a second stale callback in a row, means the browser is not sending the cookie on this navigation, and another
+// login would loop. The usual cause is a navigation that came from another site or app (a link opened by an Android
+// app, for example): the cookie is SameSite=Strict, and the browser withholds it through all the redirects of the
+// login. The page with a link to the target makes the next navigation one of this site.
 func (app *Server) staleCallback(w http.ResponseWriter, r *http.Request) {
 	state, err := decodeState(r.URL.Query().Get("state"))
 	if err != nil {
@@ -217,9 +222,13 @@ func (app *Server) staleCallback(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, state.Redirect, http.StatusFound)
 		return
 	}
-	if err != nil || state.Retry {
-		handleError(w, "Login expired or started in another browser: open "+state.Redirect+" again to log in",
+	if err != nil {
+		handleError(w, "Login expired or started in another browser: open the page again to log in",
 			http.StatusBadRequest)
+		return
+	}
+	if _, cookieErr := r.Cookie(app.sessionManager.Cookie.Name); cookieErr != nil || state.Retry {
+		continuePage(w, state.Redirect)
 		return
 	}
 	log.Printf("login callback without its session data, starting a new login for %s", state.Redirect)

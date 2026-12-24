@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	htmltemplate "html/template"
 	"io"
 	"log"
 	"net/http"
@@ -153,6 +154,43 @@ func randString(nByte int) (string, error) {
 		return "", err
 	}
 	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+// interstitialStyle is the look of o2wa's own pages (the question before a command, the link after a navigation
+// from another site), close to the built-in command page.
+const interstitialStyle = `
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background: black; color: white; padding: 20px; text-align: center; }
+a, button { display: inline-block; margin-top: 20px; padding: 14px 28px; border: none; border-radius: 6px;
+  background: #007bff; color: white; text-decoration: none; font: inherit; font-size: 1.1em; cursor: pointer; }
+code { word-break: break-all; }
+`
+
+var continueTemplate = htmltemplate.Must(htmltemplate.New("continue").Parse(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Continue</title>
+<style>` + interstitialStyle + `</style>
+</head>
+<body>
+<p>You came here from another site or app.</p>
+<a href="{{.}}">Continue to <code>{{.}}</code></a>
+</body>
+</html>
+`))
+
+// continuePage answers a navigation on which the browser withholds the session cookie with a link to target: the
+// navigation the user starts from this page carries the cookie. A link the user has to follow, not a redirect or a
+// script: the page of an endpoint that does not confirm runs its command on load, and another site must not be
+// able to trigger that.
+func continuePage(w http.ResponseWriter, target string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if err := continueTemplate.Execute(w, localRedirect(target)); err != nil {
+		log.Printf("continue page: %s", err)
+	}
 }
 
 func handleError(w http.ResponseWriter, err string, code int) {

@@ -41,37 +41,6 @@
             /* line-height: 1em; this creates issues when displaying monospace ascii codes*/
             min-height: 1em;
         }
-
-        /* Modal styles */
-        .modal-bg {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(0, 0, 0, 0.5);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            z-index: 9999;
-        }
-
-        .modal {
-            color: black;
-            background: white;
-            padding: 20px;
-            border-radius: 5px;
-            text-align: center;
-        }
-
-        .modal button {
-            padding: 5px 15px;
-            margin: 5px;
-            border: none;
-            border-radius: 3px;
-            cursor: pointer;
-            font-size: 1.2em;
-        }
     </style>
 </head>
 
@@ -182,33 +151,9 @@
                 outputDiv.appendChild(lineDiv);
             };
 
-            // Function that mimics the `confirm` but asynchronously
-            function asyncConfirm(message) {
-                return new Promise((resolve) => {
-                    // Built with textContent: the message holds the URL, which must not become markup.
-                    const modal = document.createElement('div');
-                    modal.className = 'modal-bg';
-                    const box = document.createElement('div');
-                    box.className = 'modal';
-                    const text = document.createElement('p');
-                    text.textContent = message;
-                    const answer = (label, value) => {
-                        const button = document.createElement('button');
-                        button.textContent = label;
-                        button.onclick = () => { modal.remove(); resolve(value); };
-                        return button;
-                    };
-                    box.append(text, answer('Yes', true), answer('No', false));
-                    modal.append(box);
-                    document.body.appendChild(modal);
-                });
-            }
-
             (async function() {
                 try {
-                    const confirmed = await asyncConfirm("Are you sure you want to run " + window.location.pathname + window.location.search + "?");
-                    if (!confirmed) throw new Error('User declined.');
-
+                    // No question here: o2wa asks before it serves this page, unless the endpoint sets confirm: false.
                     loading.style.display = 'block';
                     await fetchAndHandleResponse();
                 } catch (error) {

@@ -25,6 +25,13 @@ func (app *Server) AuthMiddleware(requiredGroups []string, next http.HandlerFunc
 				http.Error(w, "Session expired: reload the page to log in again", http.StatusUnauthorized)
 				return
 			}
+			if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+				// The browser withholds the SameSite=Strict session cookie for the whole navigation, the redirects
+				// of a login included, so a login started now could not finish (and a user who is logged in looks
+				// logged out). A link the user follows on this page is a navigation of this site: the cookie comes.
+				continuePage(w, r.URL.RequestURI())
+				return
+			}
 			app.oauth2Start(w, r, r.URL.RequestURI(), false)
 			return
 		}
