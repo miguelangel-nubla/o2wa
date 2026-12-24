@@ -106,6 +106,7 @@ var confirmTemplate = htmltemplate.Must(htmltemplate.New("confirm").Parse(`<!DOC
 func (app *Server) confirmPage(w http.ResponseWriter, r *http.Request) {
 	noStore(w) // the page carries the session's CSRF token
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", interstitialCSP)
 	err := confirmTemplate.Execute(w, struct{ Target, CSRFToken string }{localRedirect(r.URL.RequestURI()), app.csrfToken(r)})
 	if err != nil {
 		log.Printf("confirm page: %s", err)

@@ -10,6 +10,13 @@ log() {
     echo "[entrypoint.sh] $*" >&2
 }
 
+# Started without root (docker run --user, compose "user:"): nothing here needs doing or can be done, so no
+# capabilities and no su are needed either. Extra CAs then come from SSL_CERT_DIR or SSL_CERT_FILE.
+if [ "$(id -u)" != 0 ]; then
+    log "Not root: starting application as uid $(id -u): $*"
+    exec "$@"
+fi
+
 # Create non-root user if it doesn't exist
 if ! id "$NON_ROOT_USER" >/dev/null 2>&1; then
     log "Creating non-root user '$NON_ROOT_USER'..."

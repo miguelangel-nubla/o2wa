@@ -51,6 +51,10 @@ func (a *Server) SessionMiddleware(handler http.Handler) http.Handler {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		// A URL here may carry values for a command in its query: it is not told to the sites a page links to.
+		w.Header().Set("Referrer-Policy", "same-origin")
+		// A window of another site that opened this one (or was opened by it) keeps no handle on it.
+		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
 		handler.ServeHTTP(w, r)
 	}))
 }

@@ -158,6 +158,10 @@ func randString(nByte int) (string, error) {
 
 // interstitialStyle is the look of o2wa's own pages (the question before a command, the link after a navigation
 // from another site), close to the built-in command page.
+//
+// interstitialCSP is their policy: no script at all, nothing loaded, forms only to o2wa itself.
+const interstitialCSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+
 const interstitialStyle = `
 body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   background: black; color: white; padding: 20px; text-align: center; }
@@ -187,6 +191,7 @@ var continueTemplate = htmltemplate.Must(htmltemplate.New("continue").Parse(`<!D
 // able to trigger that.
 func continuePage(w http.ResponseWriter, target string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", interstitialCSP)
 	w.Header().Set("Cache-Control", "no-store")
 	if err := continueTemplate.Execute(w, localRedirect(target)); err != nil {
 		log.Printf("continue page: %s", err)

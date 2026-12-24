@@ -159,6 +159,12 @@ otherwise the redirect back to the callback arrives without the cookie and the l
 
 ## Docker Deployment
 
+The image starts as root only to install extra CA certificates and run an optional init script, then drops to the
+user `ubuntu`. Started with `--user` (compose `user:`) it does neither and needs no capabilities at all: give
+extra CAs with `SSL_CERT_DIR` or `SSL_CERT_FILE` instead, and it runs with `--cap-drop ALL`, a read-only root
+filesystem and `no-new-privileges`.
+
+
 Sample config.example.yaml is provided in the repository. Deploy with:
 
 ```bash

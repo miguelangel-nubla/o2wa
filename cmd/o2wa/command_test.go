@@ -284,8 +284,16 @@ func TestResponsesHideCredentialsAndForbidFraming(t *testing.T) {
 	srv, client, _ := endpointServer(t)
 	resp, _ := get(t, client, srv.URL+"/page")
 	if resp.Header.Get("X-Frame-Options") != "DENY" || !strings.Contains(resp.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") ||
-		resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+		resp.Header.Get("X-Content-Type-Options") != "nosniff" || resp.Header.Get("Referrer-Policy") != "same-origin" ||
+		resp.Header.Get("Cross-Origin-Opener-Policy") != "same-origin" {
 		t.Errorf("page headers: %v", resp.Header)
+	}
+	// o2wa's own pages run no script and load nothing.
+	srv, client, _ = endpointServer(t, Endpoint{Path: "/c", Public: true, Command: []string{"true"}, Confirm: &yes})
+	resp, _ = get(t, client, srv.URL+"/c")
+	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'none'") ||
+		!strings.Contains(csp, "form-action 'self'") || !strings.Contains(csp, "frame-ancestors 'none'") {
+		t.Errorf("confirm page policy: %q", csp)
 	}
 	app := NewServer("client", "secret", newFakeIssuer(t).srv.URL, "https://app/callback")
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
